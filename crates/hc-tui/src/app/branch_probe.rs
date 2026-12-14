@@ -42,8 +42,8 @@ pub(super) struct Reply {
 pub(super) struct BranchProbe {
     /// The last ask per terminal address: the cadence's memory.
     pub(super) checks: HashMap<String, Check>,
-    /// The last answer per terminal address (`None`: blank).
-    pub(super) answers: HashMap<String, Option<String>>,
+    /// The last answer per terminal address.
+    pub(super) answers: HashMap<String, Answer>,
     tx: mpsc::Sender<Vec<Ask>>,
     /// Holds the request end until `set_operations` starts the worker.
     req_rx: Option<mpsc::Receiver<Vec<Ask>>>,
@@ -206,10 +206,10 @@ impl App {
                 continue;
             }
             check.repo = reply.answer.repo;
-            if self.branch.answers.get(address) != Some(&reply.answer.branch) {
+            if self.branch.answers.get(address) != Some(&reply.answer) {
                 self.branch
                     .answers
-                    .insert(address.clone(), reply.answer.branch.clone());
+                    .insert(address.clone(), reply.answer.clone());
                 changed = true;
             }
         }
@@ -231,6 +231,10 @@ impl App {
         let mut changed = false;
         let selected = self.focused.as_deref();
         for endpoint in &mut self.projection.endpoints {
+            let endpoint_id = match &endpoint.endpoint_id {
+                crate::chrome::snapshot::ClientEndpointId::Local => String::new(),
+                crate::chrome::snapshot::ClientEndpointId::Remote(name) => name.clone(),
+            };
             let Some(snapshot) = endpoint.snapshot.as_deref_mut() else {
                 continue;
             };
@@ -249,12 +253,33 @@ impl App {
                     .filter(|id| members.contains(id))
                     .filter(answered)
                     .or_else(|| members.iter().copied().find(answered));
-                let branch = pick
-                    .and_then(|id| self.branch.answers.get(id))
-                    .and_then(|branch| branch.as_deref())
+                let answer = pick.and_then(|id| self.branch.answers.get(id));
+                let branch = answer
+                    .and_then(|answer| answer.branch.as_deref())
                     .map(crate::sidebar::clean);
                 if workspace.branch != branch {
                     workspace.branch = branch;
+                    changed = true;
+                }
+                let worktree = pick.zip(answer).and_then(|(pane_id, answer)| {
+                    let wt = answer.worktree.as_ref()?;
+                    let machine = crate::project::machine_of(pane_id).unwrap_or("");
+                    Some(crate::chrome::snapshot::ClientShellWorktree {
+                        key: format!(
+                            "git:{}:{}:{}:{}:{}:{}",
+                            endpoint_id.len(),
+                            endpoint_id,
+                            machine.len(),
+                            machine,
+                            wt.common_dir.len(),
+                            wt.common_dir,
+                        ),
+                        label: wt.repo_name.clone(),
+                        is_linked_worktree: wt.is_linked_worktree,
+                    })
+                });
+                if workspace.worktree != worktree {
+                    workspace.worktree = worktree;
                     changed = true;
                 }
             }

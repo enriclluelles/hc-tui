@@ -165,7 +165,14 @@ async fn branch_for(answer: Result<Value, Value>) -> Option<String> {
 async fn a_local_repo_shows_its_branch_without_repository_facts() {
     let (mut app, rpc_rx) = waiting_app();
     let (requests, mut recorded) = mpsc::channel(64);
-    let answers: Answers = Arc::new(|_| ran(0, false, "/home/user/proj\nfeature-a\n", ""));
+    let answers: Answers = Arc::new(|_| {
+        ran(
+            0,
+            false,
+            "/home/user/proj\n/home/user/proj/.git\nfeature-a\n",
+            "",
+        )
+    });
     let serve = serve(rpc_rx, requests, METHODS, answers);
     publish(&mut app, vec![term("t1")], &[]);
     assert_eq!(local_branch(&app), None, "blank until git answers");
@@ -178,7 +185,8 @@ async fn a_local_repo_shows_its_branch_without_repository_facts() {
         execs(&mut recorded),
         vec![json!({
             "argv": ["git", "-C", "/home/user/proj", "rev-parse",
-                     "--show-toplevel", "--abbrev-ref", "HEAD"],
+                     "--path-format=absolute", "--show-toplevel",
+                     "--git-common-dir", "--abbrev-ref", "HEAD"],
             "on": null,
             "timeout": 5.0,
         })]
@@ -188,9 +196,14 @@ async fn a_local_repo_shows_its_branch_without_repository_facts() {
 
 #[tokio::test]
 async fn detached_head_non_repos_and_failures_stay_blank() {
-    let detached = ran(0, false, "/home/user/proj\nHEAD\n", "");
+    let detached = ran(
+        0,
+        false,
+        "/home/user/proj\n/home/user/proj/.git\nHEAD\n",
+        "",
+    );
     let not_repo = ran(128, false, "", "fatal: not a git repository\n");
-    let timed_out = ran(0, true, "/home/user/proj\nmain\n", "");
+    let timed_out = ran(0, true, "/home/user/proj\n/home/user/proj/.git\nmain\n", "");
     let unborn = ran(128, false, "/home/user/proj\nHEAD\n", "fatal: ambiguous\n");
     for (what, answer) in [
         ("detached", detached),
@@ -225,7 +238,14 @@ async fn a_core_without_exec_gets_no_request_and_stays_blank() {
 async fn repository_facts_keep_the_probe_off() {
     let (mut app, rpc_rx) = waiting_app();
     let (requests, mut recorded) = mpsc::channel(64);
-    let answers: Answers = Arc::new(|_| ran(0, false, "/home/user/proj\nprobed\n", ""));
+    let answers: Answers = Arc::new(|_| {
+        ran(
+            0,
+            false,
+            "/home/user/proj\n/home/user/proj/.git\nprobed\n",
+            "",
+        )
+    });
     let serve = serve(rpc_rx, requests, METHODS, answers);
     // A core that advertises the feature: nothing is asked at all.
     publish(
@@ -268,7 +288,12 @@ async fn refused_machine_is_not_asked_again(kind: &str, refusal: Result<Value, V
         if req["params"]["on"] == "host-a" {
             refusal.clone()
         } else {
-            ran(0, false, "/home/user/proj\nmain\n", "")
+            ran(
+                0,
+                false,
+                "/home/user/proj\n/home/user/proj/.git\nmain\n",
+                "",
+            )
         }
     });
     let serve = serve(rpc_rx, requests, METHODS, answers);
@@ -306,7 +331,14 @@ async fn refused_machine_is_not_asked_again(kind: &str, refusal: Result<Value, V
 async fn the_probe_reasks_on_a_turn_end_or_the_fallback_only() {
     let (mut app, rpc_rx) = waiting_app();
     let (requests, mut recorded) = mpsc::channel(64);
-    let answers: Answers = Arc::new(|_| ran(0, false, "/home/user/proj\nmain\n", ""));
+    let answers: Answers = Arc::new(|_| {
+        ran(
+            0,
+            false,
+            "/home/user/proj\n/home/user/proj/.git\nmain\n",
+            "",
+        )
+    });
     let serve = serve(rpc_rx, requests, METHODS, answers);
     publish(&mut app, vec![term("t1")], &[]);
     next_reply(&mut app).await;
@@ -350,7 +382,14 @@ fn workspace_menu(app: &mut App) -> Vec<&'static str> {
 async fn only_the_cores_branch_offers_the_worktree_items() {
     let (mut app, rpc_rx) = waiting_app();
     let (requests, _recorded) = mpsc::channel(64);
-    let answers: Answers = Arc::new(|_| ran(0, false, "/home/user/proj\nmain\n", ""));
+    let answers: Answers = Arc::new(|_| {
+        ran(
+            0,
+            false,
+            "/home/user/proj\n/home/user/proj/.git\nmain\n",
+            "",
+        )
+    });
     let serve = serve(rpc_rx, requests, METHODS, answers);
     // Official `hc`: the probe's branch shows, the menu stays as before.
     publish(&mut app, vec![term("t1")], &[]);
@@ -366,5 +405,92 @@ async fn only_the_cores_branch_offers_the_worktree_items() {
         assert_eq!(local_branch(&app).as_deref(), Some("main"), "{features:?}");
         assert_eq!(workspace_menu(&mut app), git, "{features:?}");
     }
+    serve.abort();
+}
+
+#[tokio::test]
+async fn group_worktrees_on_official_core_nests_linked_worktree_under_main() {
+    let (mut app, rpc_rx) = waiting_app();
+    let (requests, mut recorded) = mpsc::channel(64);
+    let answers: Answers = Arc::new(|req| {
+        let cwd = req["params"]["argv"][2].as_str().unwrap_or("");
+        if cwd == "/home/user/acme-shop" {
+            ran(
+                0,
+                false,
+                "/home/user/acme-shop\n/home/user/acme-shop/.git\nmain\n",
+                "",
+            )
+        } else {
+            ran(
+                0,
+                false,
+                "/home/user/.herdr/worktrees/acme-shop/feat-x\n/home/user/acme-shop/.git\nfeat-x\n",
+                "",
+            )
+        }
+    });
+    let serve = serve(rpc_rx, requests, METHODS, answers);
+    let mut main_t = term("t1");
+    main_t.cwd = "/home/user/acme-shop".into();
+    let mut linked_t = term("t2");
+    linked_t.cwd = "/home/user/.herdr/worktrees/acme-shop/feat-x".into();
+    publish(&mut app, vec![main_t, linked_t], &[]);
+    next_reply(&mut app).await;
+    next_reply(&mut app).await;
+
+    let expanded = screen_lines(&draw_to(&mut app, 120, 40)).join("\n");
+    assert!(
+        expanded.contains("acme-shop") && expanded.contains("main") && expanded.contains("feat-x"),
+        "expected grouped spaces in expanded sidebar:\n{expanded}"
+    );
+    assert_eq!(workspace_menu(&mut app), ["Rename", "Close", "Collapse"]);
+    // Linked child row on official `hc` does not expose core-only delete stub.
+    let child_hit = app.hit_map.workspaces[1].clone();
+    app.context_menu_press((child_hit.rect.x, child_hit.rect.y));
+    let child_labels: Vec<_> = app
+        .menu
+        .take()
+        .expect("child workspace opens a menu")
+        .items()
+        .iter()
+        .map(|item| item.label)
+        .collect();
+    assert_eq!(child_labels, ["Rename", "Close"]);
+
+    // Activating "Collapse" in the parent's menu actually collapses the group.
+    let parent_hit = app.hit_map.workspaces[0].clone();
+    app.context_menu_press((parent_hit.rect.x, parent_hit.rect.y));
+    let down = term_key(
+        hc_vt::Key::ArrowDown,
+        hc_vt::Mods::NONE,
+        hc_vt::Action::Press,
+    );
+    let enter = term_key(hc_vt::Key::Enter, hc_vt::Mods::NONE, hc_vt::Action::Press);
+    app.menu_key(&down);
+    app.menu_key(&down);
+    app.menu_key(&enter);
+    assert!(
+        app.notice.is_none(),
+        "unexpected notice: {:?}",
+        app.notice.as_ref().map(|n| &n.title)
+    );
+    assert!(!app.shell_state.collapsed_groups.is_empty());
+    assert_eq!(workspace_menu(&mut app), ["Rename", "Close", "Expand"]);
+
+    // Expanding it back restores the grouped child in the compact sidebar.
+    app.context_menu_press((parent_hit.rect.x, parent_hit.rect.y));
+    app.menu_key(&down);
+    app.menu_key(&down);
+    app.menu_key(&enter);
+    assert!(app.shell_state.collapsed_groups.is_empty());
+
+    app.shell.compact_sidebar = true;
+    let compact = screen_lines(&draw_to(&mut app, 120, 40)).join("\n");
+    assert!(
+        compact.contains("└ feat-x"),
+        "linked worktree should render tree connector in compact sidebar:\n{compact}"
+    );
+    assert_eq!(execs(&mut recorded).len(), 2);
     serve.abort();
 }

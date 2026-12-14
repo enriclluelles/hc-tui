@@ -25,7 +25,12 @@ async fn a_hung_machine_does_not_hold_up_the_others() {
         if req["params"]["on"] == "host-b" {
             hang()
         } else {
-            ran(0, false, "/home/user/proj\nmain\n", "")
+            ran(
+                0,
+                false,
+                "/home/user/proj\n/home/user/proj/.git\nmain\n",
+                "",
+            )
         }
     });
     let serve = serve(rpc_rx, requests, METHODS, answers);
@@ -88,7 +93,12 @@ async fn a_machine_that_errs_once_is_asked_again_on_the_next_trigger() {
         if calls.fetch_add(1, Ordering::SeqCst) == 0 {
             rpc_error(-32000, "machine_unknown")
         } else {
-            ran(0, false, "/home/user/proj\nmain\n", "")
+            ran(
+                0,
+                false,
+                "/home/user/proj\n/home/user/proj/.git\nmain\n",
+                "",
+            )
         }
     });
     let serve = serve(rpc_rx, requests, METHODS, answers);
@@ -112,7 +122,7 @@ async fn a_machine_that_errs_once_is_asked_again_on_the_next_trigger() {
 async fn a_local_terminal_at_this_clients_home_is_not_probed() {
     let (mut app, rpc_rx) = waiting_app();
     let (requests, mut recorded) = mpsc::channel(64);
-    let answers: Answers = Arc::new(|_| ran(0, false, "/home/user\nmain\n", ""));
+    let answers: Answers = Arc::new(|_| ran(0, false, "/home/user\n/home/user/.git\nmain\n", ""));
     let serve = serve(rpc_rx, requests, METHODS, answers);
     // Not `--remote`: the core runs here, so this client's home applies.
     app.set_branch_home(Some(HOME.into()));
@@ -145,7 +155,7 @@ async fn a_local_terminal_at_this_clients_home_is_not_probed() {
 async fn under_remote_the_home_folder_is_probed() {
     let (mut app, rpc_rx) = waiting_app();
     let (requests, mut recorded) = mpsc::channel(64);
-    let answers: Answers = Arc::new(|_| ran(0, false, "/home/user\nmain\n", ""));
+    let answers: Answers = Arc::new(|_| ran(0, false, "/home/user\n/home/user/.git\nmain\n", ""));
     let serve = serve(rpc_rx, requests, METHODS, answers);
     // `--remote`: no home of this client applies to the core's machine.
     app.set_branch_home(None);

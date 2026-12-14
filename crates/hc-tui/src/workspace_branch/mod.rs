@@ -20,15 +20,18 @@ use std::time::{Duration, Instant};
 pub(crate) const FALLBACK: Duration = Duration::from_secs(60);
 
 /// The one command the probe ever runs: read-only, nothing written to the
-/// checkout. It prints the checkout's top folder and the branch (`HEAD`
-/// when detached).
+/// checkout. It prints the checkout's top folder, common git directory,
+/// and the branch (`HEAD` when detached), matching the Herdr app's
+/// `git rev-parse` worktree check.
 pub(crate) fn argv(cwd: &str) -> Vec<String> {
     [
         "git",
         "-C",
         cwd,
         "rev-parse",
+        "--path-format=absolute",
         "--show-toplevel",
+        "--git-common-dir",
         "--abbrev-ref",
         "HEAD",
     ]
@@ -81,6 +84,14 @@ pub(crate) fn busy(term: &Terminal) -> bool {
     }
 }
 
+/// Worktree identity derived from `--show-toplevel` and `--git-common-dir`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WorktreeInfo {
+    pub common_dir: String,
+    pub repo_name: String,
+    pub is_linked_worktree: bool,
+}
+
 /// What one probe said about a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Answer {
@@ -89,6 +100,8 @@ pub(crate) struct Answer {
     /// A repo, or git couldn't say: worth the fallback re-ask. Only git's
     /// own "not a git repository" clears it.
     pub repo: bool,
+    /// Present when `--git-common-dir` parsed cleanly.
+    pub worktree: Option<WorktreeInfo>,
 }
 
 impl Answer {
@@ -97,13 +110,32 @@ impl Answer {
     pub(crate) const UNKNOWN: Answer = Answer {
         branch: None,
         repo: true,
+        worktree: None,
     };
     /// Nothing more to learn here (no repo, exec denied or not offered):
     /// blank, never re-asked on the fallback.
     pub(crate) const NONE: Answer = Answer {
         branch: None,
         repo: false,
+        worktree: None,
     };
+}
+
+/// Repository display name from `--git-common-dir` (matches herdr-app's `repoName`).
+fn repo_name_from_common_dir(common: &str) -> String {
+    fn base(path: &str) -> &str {
+        path.rsplit('/').next().unwrap_or(path)
+    }
+    let trimmed = common.trim_end_matches('/');
+    if let Some(prefix) = trimmed.strip_suffix("/.git") {
+        return base(prefix).to_owned();
+    }
+    let own = base(trimmed);
+    if own == ".bare" {
+        let parent = trimmed.strip_suffix("/.bare").unwrap_or(trimmed);
+        return base(parent).to_owned();
+    }
+    own.strip_suffix(".git").unwrap_or(own).to_owned()
 }
 
 /// Reads a finished `git rev-parse`: exit code, whether it was stopped
@@ -122,13 +154,21 @@ pub(crate) fn parse(code: i64, timed_out: bool, stdout: &str, stderr: &str) -> A
         };
     }
     let lines: Vec<&str> = stdout.lines().collect();
-    let [_top, head] = lines.as_slice() else {
+    let [top, common, head] = lines.as_slice() else {
         return Answer::UNKNOWN;
     };
+    let top = top.trim();
+    let common = common.trim();
     let head = head.trim();
+    let worktree = (!common.is_empty() && !top.is_empty()).then(|| WorktreeInfo {
+        is_linked_worktree: common != format!("{top}/.git"),
+        repo_name: crate::sidebar::clean(&repo_name_from_common_dir(common)),
+        common_dir: common.to_owned(),
+    });
     Answer {
         branch: (head != "HEAD" && !head.is_empty()).then(|| head.to_owned()),
         repo: true,
+        worktree,
     }
 }
 

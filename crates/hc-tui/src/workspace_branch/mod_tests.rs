@@ -33,7 +33,9 @@ fn the_probe_runs_exactly_the_read_only_rev_parse() {
             "-C",
             "/home/user/proj",
             "rev-parse",
+            "--path-format=absolute",
             "--show-toplevel",
+            "--git-common-dir",
             "--abbrev-ref",
             "HEAD"
         ]
@@ -100,17 +102,37 @@ fn busy_is_a_working_agent_or_a_program_in_front_of_a_shell() {
 #[test]
 fn the_answer_is_the_branch_and_detached_head_is_blank() {
     assert_eq!(
-        parse(0, false, "/home/user/proj\nfeature-a\n", ""),
+        parse(
+            0,
+            false,
+            "/home/user/proj\n/home/user/proj/.git\nfeature-a\n",
+            ""
+        ),
         Answer {
             branch: Some("feature-a".into()),
-            repo: true
+            repo: true,
+            worktree: Some(WorktreeInfo {
+                common_dir: "/home/user/proj/.git".into(),
+                repo_name: "proj".into(),
+                is_linked_worktree: false,
+            }),
         }
     );
     assert_eq!(
-        parse(0, false, "/home/user/proj\nHEAD\n", ""),
+        parse(
+            0,
+            false,
+            "/home/user/proj\n/home/user/proj/.git\nHEAD\n",
+            ""
+        ),
         Answer {
             branch: None,
-            repo: true
+            repo: true,
+            worktree: Some(WorktreeInfo {
+                common_dir: "/home/user/proj/.git".into(),
+                repo_name: "proj".into(),
+                is_linked_worktree: false,
+            }),
         }
     );
 }
@@ -127,7 +149,8 @@ fn every_failure_is_blank_and_only_git_s_own_no_stops_the_fallback() {
         not_repo,
         Answer {
             branch: None,
-            repo: false
+            repo: false,
+            worktree: None,
         }
     );
     // A repo without commits prints the top and `HEAD`, then fails.
@@ -136,14 +159,17 @@ fn every_failure_is_blank_and_only_git_s_own_no_stops_the_fallback() {
         unborn,
         Answer {
             branch: None,
-            repo: true
+            repo: true,
+            worktree: None,
         }
     );
-    let timed_out = parse(0, true, "/home/user/proj\nmain\n", "");
+    let timed_out = parse(0, true, "/home/user/proj\n/home/user/proj/.git\nmain\n", "");
     assert_eq!(timed_out.branch, None);
     assert!(timed_out.repo);
-    assert_eq!(parse(0, false, "one line\n", "").branch, None);
-    assert_eq!(parse(0, false, "a\nb\nc\n", "").branch, None);
+    assert_eq!(timed_out.worktree, None);
+    assert_eq!(parse(0, false, "one line\n", ""), Answer::UNKNOWN);
+    assert_eq!(parse(0, false, "a\nb\n", ""), Answer::UNKNOWN);
+    assert_eq!(parse(0, false, "a\nb\nc\nd\n", ""), Answer::UNKNOWN);
 }
 
 fn check(at: Instant, repo: bool) -> Check {
@@ -197,4 +223,64 @@ fn the_next_deadline_is_the_soonest_repo_fallback() {
     assert_eq!(next_due(&checks), Some(now + FALLBACK));
     let quiet = std::collections::HashMap::from([("t2".to_owned(), check(now, false))]);
     assert_eq!(next_due(&quiet), None);
+}
+
+#[test]
+fn worktree_probe_parses_main_linked_bare_and_detached_checkouts() {
+    let main = parse(
+        0,
+        false,
+        "/home/user/acme-shop\n/home/user/acme-shop/.git\nmain\n",
+        "",
+    );
+    assert_eq!(
+        main,
+        Answer {
+            branch: Some("main".into()),
+            repo: true,
+            worktree: Some(WorktreeInfo {
+                common_dir: "/home/user/acme-shop/.git".into(),
+                repo_name: "acme-shop".into(),
+                is_linked_worktree: false,
+            }),
+        }
+    );
+
+    let linked = parse(
+        0,
+        false,
+        "/home/user/.herdr/worktrees/acme-shop/feat-x\n/home/user/acme-shop/.git\nfeat-x\n",
+        "",
+    );
+    assert_eq!(
+        linked,
+        Answer {
+            branch: Some("feat-x".into()),
+            repo: true,
+            worktree: Some(WorktreeInfo {
+                common_dir: "/home/user/acme-shop/.git".into(),
+                repo_name: "acme-shop".into(),
+                is_linked_worktree: true,
+            }),
+        }
+    );
+
+    let bare = parse(
+        0,
+        false,
+        "/home/user/acme-shop/feat-x\n/home/user/acme-shop/.bare\nHEAD\n",
+        "",
+    );
+    assert_eq!(
+        bare,
+        Answer {
+            branch: None,
+            repo: true,
+            worktree: Some(WorktreeInfo {
+                common_dir: "/home/user/acme-shop/.bare".into(),
+                repo_name: "acme-shop".into(),
+                is_linked_worktree: true,
+            }),
+        }
+    );
 }
