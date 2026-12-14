@@ -215,6 +215,15 @@ pub(super) fn structured_snapshot_from_spaces(
                         && format!("space:{}:{}", a.space.len(), a.space) == *workspace_id
                 })
             });
+        let checkout = facts.and_then(repository::checkout);
+        let worktree = checkout
+            .as_ref()
+            .filter(|checkout| !checkout.is_bare)
+            .map(|checkout| ClientShellWorktree {
+                key: checkout.repository_key.clone(),
+                label: checkout.repo_name.clone(),
+                is_linked_worktree: checkout.is_linked_worktree,
+            });
         workspaces.push(ClientShellWorkspace {
             workspace_id: workspace_id.clone(),
             active_tab_id: tabs
@@ -240,10 +249,8 @@ pub(super) fn structured_snapshot_from_spaces(
                 .map(clean),
             git_ahead_behind: facts.and_then(repository::counts),
             tokens: Vec::new(),
-            checkout: facts.and_then(repository::checkout),
-            // Herdr only groups explicit worktree_space memberships. Ordinary
-            // Git linked checkouts remain independent workspaces (creation.rs).
-            worktree: None,
+            checkout,
+            worktree,
             focused: panes
                 .iter()
                 .any(|p| p.workspace_id == *workspace_id && p.focused),

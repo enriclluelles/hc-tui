@@ -17,7 +17,7 @@ use hc_proto::watch::{Link, View};
 
 use crate::chrome::snapshot::{
     ClientEndpointId, ClientEndpointStatus, ClientShellAgent, ClientShellEndpoint, ClientShellPane,
-    ClientShellSnapshot, ClientShellTab, ClientShellWorkspace,
+    ClientShellSnapshot, ClientShellTab, ClientShellWorkspace, ClientShellWorktree,
 };
 use crate::chrome::status::{AgentStatus, agent_status_from_word, status_priority};
 use crate::sidebar::clean;
