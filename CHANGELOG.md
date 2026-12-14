@@ -6,9 +6,11 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+## 0.1.33 — 2026-12-14
+
 ### Fixed
 
-- Stage initial `Terminal::paint` payloads atomically offscreen until `?9001h/l` (or bounded fallback) and scale the cold-history paint gate budget (`4 MiB–32 MiB`, refreshing the 200 ms idle clock up to a 5 s ceiling while chunks arrive) for `herdr-core` history replays (`history > 0`, leading `\x18\x1b[!p`), stopping multi-chunk scrollback replays and split warm screen repaints from flushing or flashing across the terminal while keeping retained screens and stale observers undisturbed until the final frame lands.
+- Stage initial `Terminal::paint` payloads atomically offscreen until `?9001h/l` (or bounded fallback) and scale the cold-history paint gate budget (`4 MiB–32 MiB`, refreshing the 200 ms idle clock up to a 5 s ceiling while chunks arrive) for `herdr-core` history replays (`history > 0`, leading `\x18\x1b[!p`), stopping multi-chunk scrollback replays and split warm screen repaints from flushing or flashing across the terminal while keeping retained screens and stale observers undisturbed until the final frame lands (#131).
 
 ## 0.1.32 — 2026-12-10
 
