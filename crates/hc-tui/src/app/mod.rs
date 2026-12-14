@@ -15,6 +15,7 @@ mod branch_probe_wire;
 mod branch_probe_worker;
 mod closing;
 mod context_menu;
+mod context_menu_workspace;
 mod copy_keys;
 pub(crate) mod copy_mode;
 mod copy_move;

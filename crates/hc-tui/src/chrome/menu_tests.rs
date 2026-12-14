@@ -68,6 +68,16 @@ fn workspace_items_match_reference() {
             "Expand"
         ]
     );
+    // Official core grouped parent: ToggleGroup works without core-only git stubs.
+    let probe_parent = menu(ContextMenuTarget::Workspace {
+        workspace_id: "s".into(),
+        is_git: false,
+        is_linked_worktree: false,
+        has_worktree_children: true,
+        close_group: false,
+        collapsed: false,
+    });
+    assert_eq!(labels(&probe_parent), ["Rename", "Close", "Collapse"]);
 }
 
 #[test]

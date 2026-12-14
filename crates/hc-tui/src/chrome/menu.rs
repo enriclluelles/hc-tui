@@ -105,9 +105,24 @@ impl ContextMenu {
 
         let item = |label, action| ContextMenuItem { label, action };
         match &self.target {
-            ContextMenuTarget::Workspace { is_git: false, .. } => {
-                vec![item("Rename", Action::Rename), item("Close", Action::Close)]
-            }
+            ContextMenuTarget::Workspace {
+                is_git: false,
+                has_worktree_children: false,
+                ..
+            } => vec![item("Rename", Action::Rename), item("Close", Action::Close)],
+            ContextMenuTarget::Workspace {
+                is_git: false,
+                has_worktree_children: true,
+                collapsed,
+                ..
+            } => vec![
+                item("Rename", Action::Rename),
+                item("Close", Action::Close),
+                item(
+                    if *collapsed { "Expand" } else { "Collapse" },
+                    Action::ToggleGroup,
+                ),
+            ],
             ContextMenuTarget::Workspace {
                 is_linked_worktree: false,
                 has_worktree_children: false,
