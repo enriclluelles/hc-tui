@@ -231,7 +231,7 @@ impl App {
                 }
                 _ => self.show_notice(
                     "Unavailable",
-                    "Worktree groups aren't available in hc-tui yet",
+                    "Worktree actions aren't available in hc-tui yet",
                 ),
             },
             ContextMenuTarget::Tab {

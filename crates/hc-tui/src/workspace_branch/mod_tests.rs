@@ -283,4 +283,37 @@ fn worktree_probe_parses_main_linked_bare_and_detached_checkouts() {
             }),
         }
     );
+
+    let spaced = parse(
+        0,
+        false,
+        "/home/user/ acme-shop \n/home/user/ acme-shop /.git\nmain\n",
+        "",
+    );
+    assert_eq!(
+        spaced,
+        Answer {
+            branch: Some("main".into()),
+            repo: true,
+            worktree: Some(WorktreeInfo {
+                common_dir: "/home/user/ acme-shop /.git".into(),
+                repo_name: " acme-shop ".into(),
+                is_linked_worktree: false,
+            }),
+        }
+    );
+
+    let root = parse(0, false, "/\n/.git\nmain\n", "");
+    assert_eq!(
+        root,
+        Answer {
+            branch: Some("main".into()),
+            repo: true,
+            worktree: Some(WorktreeInfo {
+                common_dir: "/.git".into(),
+                repo_name: "".into(),
+                is_linked_worktree: false,
+            }),
+        }
+    );
 }

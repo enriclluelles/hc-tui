@@ -158,6 +158,8 @@ app does, so the same session shows the same branch on every client:
   `on` field routes it to the terminal's machine (unset for the connected
   core's own, so with `--remote` it runs on the SSH/core host, never on the
   client). One exec per machine and folder covers every terminal there.
+  `--path-format=absolute` requires Git 2.31+; older hosts fail with an
+  unknown-option error and leave both branch and worktree grouping blank.
 - **The branch and worktree identity:** the third line is the branch (`HEAD`
   when detached, leaving the branch blank), and the first two lines (`top` and
   `common_dir`) derive whether the checkout is a linked worktree

@@ -364,7 +364,7 @@ async fn the_probe_reasks_on_a_turn_end_or_the_fallback_only() {
 }
 
 /// The local workspace row's context menu labels, as a right-click opens it.
-fn workspace_menu(app: &mut App) -> Vec<&'static str> {
+pub(super) fn workspace_menu(app: &mut App) -> Vec<&'static str> {
     draw_to(app, 120, 40);
     let hit = app
         .hit_map
@@ -405,92 +405,5 @@ async fn only_the_cores_branch_offers_the_worktree_items() {
         assert_eq!(local_branch(&app).as_deref(), Some("main"), "{features:?}");
         assert_eq!(workspace_menu(&mut app), git, "{features:?}");
     }
-    serve.abort();
-}
-
-#[tokio::test]
-async fn group_worktrees_on_official_core_nests_linked_worktree_under_main() {
-    let (mut app, rpc_rx) = waiting_app();
-    let (requests, mut recorded) = mpsc::channel(64);
-    let answers: Answers = Arc::new(|req| {
-        let cwd = req["params"]["argv"][2].as_str().unwrap_or("");
-        if cwd == "/home/user/acme-shop" {
-            ran(
-                0,
-                false,
-                "/home/user/acme-shop\n/home/user/acme-shop/.git\nmain\n",
-                "",
-            )
-        } else {
-            ran(
-                0,
-                false,
-                "/home/user/.herdr/worktrees/acme-shop/feat-x\n/home/user/acme-shop/.git\nfeat-x\n",
-                "",
-            )
-        }
-    });
-    let serve = serve(rpc_rx, requests, METHODS, answers);
-    let mut main_t = term("t1");
-    main_t.cwd = "/home/user/acme-shop".into();
-    let mut linked_t = term("t2");
-    linked_t.cwd = "/home/user/.herdr/worktrees/acme-shop/feat-x".into();
-    publish(&mut app, vec![main_t, linked_t], &[]);
-    next_reply(&mut app).await;
-    next_reply(&mut app).await;
-
-    let expanded = screen_lines(&draw_to(&mut app, 120, 40)).join("\n");
-    assert!(
-        expanded.contains("acme-shop") && expanded.contains("main") && expanded.contains("feat-x"),
-        "expected grouped spaces in expanded sidebar:\n{expanded}"
-    );
-    assert_eq!(workspace_menu(&mut app), ["Rename", "Close", "Collapse"]);
-    // Linked child row on official `hc` does not expose core-only delete stub.
-    let child_hit = app.hit_map.workspaces[1].clone();
-    app.context_menu_press((child_hit.rect.x, child_hit.rect.y));
-    let child_labels: Vec<_> = app
-        .menu
-        .take()
-        .expect("child workspace opens a menu")
-        .items()
-        .iter()
-        .map(|item| item.label)
-        .collect();
-    assert_eq!(child_labels, ["Rename", "Close"]);
-
-    // Activating "Collapse" in the parent's menu actually collapses the group.
-    let parent_hit = app.hit_map.workspaces[0].clone();
-    app.context_menu_press((parent_hit.rect.x, parent_hit.rect.y));
-    let down = term_key(
-        hc_vt::Key::ArrowDown,
-        hc_vt::Mods::NONE,
-        hc_vt::Action::Press,
-    );
-    let enter = term_key(hc_vt::Key::Enter, hc_vt::Mods::NONE, hc_vt::Action::Press);
-    app.menu_key(&down);
-    app.menu_key(&down);
-    app.menu_key(&enter);
-    assert!(
-        app.notice.is_none(),
-        "unexpected notice: {:?}",
-        app.notice.as_ref().map(|n| &n.title)
-    );
-    assert!(!app.shell_state.collapsed_groups.is_empty());
-    assert_eq!(workspace_menu(&mut app), ["Rename", "Close", "Expand"]);
-
-    // Expanding it back restores the grouped child in the compact sidebar.
-    app.context_menu_press((parent_hit.rect.x, parent_hit.rect.y));
-    app.menu_key(&down);
-    app.menu_key(&down);
-    app.menu_key(&enter);
-    assert!(app.shell_state.collapsed_groups.is_empty());
-
-    app.shell.compact_sidebar = true;
-    let compact = screen_lines(&draw_to(&mut app, 120, 40)).join("\n");
-    assert!(
-        compact.contains("└ feat-x"),
-        "linked worktree should render tree connector in compact sidebar:\n{compact}"
-    );
-    assert_eq!(execs(&mut recorded).len(), 2);
     serve.abort();
 }

@@ -4,6 +4,7 @@ mod agent_fold_swallow;
 mod agent_folds;
 mod branch_probe;
 mod branch_probe_lanes;
+mod branch_probe_worktree;
 mod cases_1;
 mod cases_2;
 mod command_env;

@@ -157,13 +157,12 @@ pub(crate) fn parse(code: i64, timed_out: bool, stdout: &str, stderr: &str) -> A
     let [top, common, head] = lines.as_slice() else {
         return Answer::UNKNOWN;
     };
-    let top = top.trim();
-    let common = common.trim();
     let head = head.trim();
+    let top_trimmed = top.trim_end_matches('/');
     let worktree = (!common.is_empty() && !top.is_empty()).then(|| WorktreeInfo {
-        is_linked_worktree: common != format!("{top}/.git"),
+        is_linked_worktree: *common != format!("{top_trimmed}/.git"),
         repo_name: crate::sidebar::clean(&repo_name_from_common_dir(common)),
-        common_dir: common.to_owned(),
+        common_dir: (*common).to_owned(),
     });
     Answer {
         branch: (head != "HEAD" && !head.is_empty()).then(|| head.to_owned()),
