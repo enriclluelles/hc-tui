@@ -153,17 +153,21 @@ core that does not (official `hc`), hc-tui asks Git itself, the way the Herdr
 app does, so the same session shows the same branch on every client:
 
 - **The folder:** the terminal's `foreground.cwd`, else its `cwd`.
-- **The command:** `git -C <folder> rev-parse --show-toplevel --abbrev-ref HEAD`,
+- **The command:** `git -C <folder> rev-parse --path-format=absolute --show-toplevel --git-common-dir --abbrev-ref HEAD`,
   read-only, and nothing else: the probe sends no other command. It runs through the core's `machine.exec`; the
   `on` field routes it to the terminal's machine (unset for the connected
   core's own, so with `--remote` it runs on the SSH/core host, never on the
   client). One exec per machine and folder covers every terminal there.
-- **The branch:** the second line of the answer. A detached `HEAD`, a folder
-  that is not a repo, a repo without commits, a timeout, a dropped connection,
-  a machine that is unknown, down or needs an update, Git that fails to
-  start, and an exec that is denied or not offered all leave it blank,
-  exactly like an absent fact. There is no notice, no visible retry, and the
-  output is never logged or shown.
+- **The branch and worktree identity:** the third line is the branch (`HEAD`
+  when detached, leaving the branch blank), and the first two lines (`top` and
+  `common_dir`) derive whether the checkout is a linked worktree
+  (`common_dir != <top>/.git`) and group linked worktrees under their main
+  checkout in the spaces sidebar (matching the Herdr app's `[machine, common_dir]`
+  rule). A folder that is not a repo, a repo without commits, a timeout, a
+  dropped connection, a machine that is unknown, down or needs an update, Git
+  that fails to start, and an exec that is denied or not offered all leave
+  both blank, exactly like an absent fact. There is no notice, no visible
+  retry, and the output is never logged or shown.
 - **The home folder:** without `--remote`, the core runs on this computer,
   so a terminal on the core's own machine whose folder is this client's
   `$HOME` shows no branch and is never asked, like the Herdr app
@@ -200,8 +204,13 @@ app does, so the same session shows the same branch on every client:
   ~5 s bound never delays another machine's branch. The worker connects only when there is
   a terminal to ask about.
 
-hc-tui shows only the branch from the answer. The folder label, checkout
-grouping and ahead/behind counts still come from core facts only.
+hc-tui derives branch and linked-worktree grouping from the answer (while the
+folder label and ahead/behind counts still come from core facts only). When a
+repository has both a main checkout and at least one linked worktree open on
+the same endpoint (from `repository_facts` on fork `hc` or `branch_probe` on
+official `hc`), linked worktrees nest under the main checkout with `├`/`└`
+tree connectors, `Collapse`/`Expand` toggles, and collapsed parent status
+aggregation, matching `herdr-app`.
 
 ## Attention, seen state and order
 

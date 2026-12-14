@@ -6,6 +6,10 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- Dynamically group linked Git worktree workspaces under their main checkout in the spaces sidebar (following `herdr-app`), using `repository_facts` checkout metadata on fork `hc` and `git rev-parse --path-format=absolute --show-toplevel --git-common-dir` via `branch_probe` on official `hc`, and wire `Collapse` / `Expand` (`ToggleGroup`) in the workspace context menu.
+
 ## 0.1.33 — 2026-12-14
 
 ### Fixed
