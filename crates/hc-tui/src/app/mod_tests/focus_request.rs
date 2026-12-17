@@ -248,4 +248,14 @@ async fn focus_request_supports_remote_machine_terminal() {
         2,
     );
     assert_eq!(app.focused.as_deref(), Some("host-b/t7"));
+
+    // `machine` beside the terminal inside `target` works the same way.
+    app.focused = Some("t1".into());
+    app.refresh_projection();
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-remote-2", "target": {"machine": "host-b", "terminal": "t7"}}),
+        3,
+    );
+    assert_eq!(app.focused.as_deref(), Some("host-b/t7"));
 }

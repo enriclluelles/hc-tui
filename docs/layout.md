@@ -34,9 +34,13 @@ agent index by writing a `schema: 1` request to the connected core's
 connected core only (`machine: None`), stays strictly read-only on it, and does
 nothing until a new request `id` is published.
 
-- **Targets:** `{"terminal": "t7"}` (or `"host-a/t7"`, or bare `"t7"` with
-  `"machine": "host-a"`), `{"space": "acme-shop", "tab": "tests"}` (`tab`
-  optional), or 1-based `{"index": 3}` in rendered sidebar agent order.
+- **Request:** `{"schema": 1, "id": "<unique>", "target": {...}}`; a new `id`
+  is a new request.
+- **Targets:** `{"terminal": "t7"}` (or `"host-a/t7"`, or
+  `{"machine": "host-a", "terminal": "t7"}`), `{"space": "acme-shop", "tab":
+  "tests"}` (`tab` optional, `machine` optional), or 1-based `{"index": 3}` in
+  rendered sidebar agent order. A `machine` at the request's top level is also
+  accepted; the one inside `target` wins.
 - **Viewers:** all connected `hc-tui` viewers on that core follow silently.
 - **Safety & idempotency:** any `hc-tui-focus` document already present on
   startup is recorded as a baseline without moving focus, `last_applied_id`

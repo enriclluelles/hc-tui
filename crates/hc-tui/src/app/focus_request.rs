@@ -22,6 +22,10 @@ struct FocusRequest {
 struct FocusTarget {
     #[serde(default)]
     terminal: Option<String>,
+    /// The machine beside the terminal or space, as the issue writes it;
+    /// it wins over the request-level `machine`.
+    #[serde(default)]
+    machine: Option<String>,
     #[serde(default)]
     index: Option<usize>,
     #[serde(default)]
@@ -106,15 +110,16 @@ impl App {
             return;
         }
 
+        let machine = req.target.machine.as_deref().or(req.machine.as_deref());
         if let Some(terminal) = req.target.terminal.as_deref() {
-            self.apply_focus_terminal(terminal, req.machine.as_deref());
+            self.apply_focus_terminal(terminal, machine);
         } else if let Some(index) = req.target.index {
             self.apply_focus_agent_index(index);
         } else {
             self.apply_focus_space_tab(
                 req.target.space.as_deref(),
                 req.target.tab.as_deref(),
-                req.machine.as_deref(),
+                machine,
             );
         }
     }
