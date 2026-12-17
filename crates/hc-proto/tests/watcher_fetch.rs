@@ -413,3 +413,81 @@ async fn a_lost_capability_renegotiates_on_the_next_rpc_conn() {
     watcher.stop();
     fake.abort();
 }
+
+#[tokio::test]
+async fn core_documents_watch_local_core_only() {
+    let params = hc_proto::watch::WatchParams {
+        documents: vec!["hc-tui".into()],
+        core_documents: vec!["hc-tui-focus".into()],
+        ..hc_proto::watch::WatchParams::default()
+    };
+    let (watcher, accepted) = watcher_with(vec!["hc-tui".into()], params);
+    let doc_requests = Arc::new(std::sync::Mutex::new(Vec::<(Option<String>, String)>::new()));
+    let fake = {
+        let doc_requests = Arc::clone(&doc_requests);
+        spawn_fake(accepted, move |mut core, framed| {
+            let doc_requests = Arc::clone(&doc_requests);
+            Box::pin(async move {
+                if framed {
+                    core.answer_hello(hello_result_framed(METHODS, &[], true))
+                        .await;
+                    while let Some(req) = core.try_read_request().await {
+                        match req["method"].as_str().unwrap() {
+                            "machine.list" => {
+                                core.reply(&req["id"], json!({"machines": [machine("host-b")]}))
+                                    .await;
+                            }
+                            "doc.get" => {
+                                let on = req["params"]["on"].as_str().map(str::to_owned);
+                                let name = req["params"]["name"].as_str().unwrap().to_owned();
+                                doc_requests.lock().unwrap().push((on, name));
+                                core.reply(&req["id"], json!({"value": {"ok": 1}, "version": 1}))
+                                    .await;
+                            }
+                            _ => core.reply(&req["id"], Value::Null).await,
+                        }
+                    }
+                } else {
+                    serve_subscribe(&mut core, METHODS, json!({"seq": 1, "terminals": []})).await;
+                    // Remote doc event for a core-only document must be ignored;
+                    // local doc event must trigger a fetch.
+                    core.notify(
+                        "event",
+                        json!({"seq": 2, "type": "doc", "machine": "host-b", "data": {"name": "hc-tui-focus", "version": 2}}),
+                    )
+                    .await;
+                    core.notify(
+                        "event",
+                        json!({"seq": 3, "type": "doc", "data": {"name": "hc-tui-focus", "version": 2}}),
+                    )
+                    .await;
+                    let _park = core.read_message().await;
+                }
+            })
+        })
+    };
+
+    let view = await_view(&watcher, |v| {
+        v.documents
+            .get(&key(None, "hc-tui-focus"))
+            .is_some_and(|d| !d.fetching && d.value["ok"] == 1)
+            && v.documents
+                .get(&key(Some("host-b"), "hc-tui"))
+                .is_some_and(|d| !d.fetching)
+    })
+    .await;
+    assert!(
+        !view
+            .documents
+            .contains_key(&key(Some("host-b"), "hc-tui-focus"))
+    );
+    let seen = doc_requests.lock().unwrap().clone();
+    assert!(
+        !seen
+            .iter()
+            .any(|(on, name)| on.as_deref() == Some("host-b") && name == "hc-tui-focus"),
+        "core_documents must never be fetched from remote machines: {seen:?}"
+    );
+    watcher.stop();
+    fake.abort();
+}

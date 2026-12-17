@@ -219,6 +219,12 @@ impl Actor {
                 });
             }
         }
+        for name in self.params.core_documents.clone() {
+            self.request_doc(DocKey {
+                machine: None,
+                name,
+            });
+        }
     }
 
     /// Queues a document fetch, bumping the document's generation now —
