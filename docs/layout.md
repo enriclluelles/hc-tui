@@ -26,6 +26,23 @@ and failed lookups that do not confirm absence are kept. A confirmed write is
 retained over older watcher publications and fenced to the core ID.
 Shared focus follows subsequent document publications without echo writes.
 
+## External focus requests (hc-tui only)
+
+External programs can ask `hc-tui` to focus a terminal, space/tab, or sidebar
+agent index by writing a `schema: 1` request to the connected core's
+`hc-tui-focus` document (`doc.set`). `hc-tui` watches `hc-tui-focus` on the
+connected core only (`machine: None`), stays strictly read-only on it, and does
+nothing until a new request `id` is published.
+
+- **Targets:** `{"terminal": "t7"}` (or `"host-a/t7"`, or bare `"t7"` with
+  `"machine": "host-a"`), `{"space": "acme-shop", "tab": "tests"}` (`tab`
+  optional), or 1-based `{"index": 3}` in rendered sidebar agent order.
+- **Viewers:** all connected `hc-tui` viewers on that core follow silently.
+- **Safety & idempotency:** any `hc-tui-focus` document already present on
+  startup is recorded as a baseline without moving focus, `last_applied_id`
+  survives core reconnects, and requests are ignored while `keyboard_locked` is
+  on, outside Normal mode, or while a modal/overlay/popup is open.
+
 Creating a tab or split uses `terminal.run`, with `herdr.space`, `herdr.tab`
 and `herdr.seen=0` labels. Opaque label identities for cwd-only groups are
 agreed by CAS before promotion. Concurrent clients reuse that agreement;
