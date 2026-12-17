@@ -8,7 +8,9 @@ All notable changes to hc-tui are documented here. The format follows
 
 ### Added
 
-- hc-tui only: external programs can focus a terminal (`{"terminal": "t7"}` or `"host-a/t7"`), a space/tab by name (`{"space": "acme-shop", "tab": "tests"}`), or a 1-based sidebar agent (`{"index": 3}`) by writing a `schema: 1` request with a unique `id` to the connected core's `hc-tui-focus` document (`doc.set`). Watchers stay read-only on `hc-tui-focus` on the connected core only, all connected viewers follow silently, startup baselines and reconnects never replay stale requests, and requests never interrupt locked keyboards, non-Normal modes, or open overlays/modals (#157).
+- hc-tui only: external programs can focus a terminal, space/tab, or 1-based sidebar agent by writing a `schema: 1` request with a unique `id` to the connected core's `hc-tui-focus` document (`doc.set`, e.g. `{"schema": 1, "id": "req-1", "target": {"terminal": "t7"}}`, `{"space": "acme-shop", "tab": "tests"}`, or `{"index": 3}`) (#157):
+  - `hc-tui` watches `hc-tui-focus` on the connected core only (`machine: None`), stays strictly read-only on it, and moves all connected viewers silently.
+  - Startup documents and core changes are recorded as baselines without moving focus, `last_applied_id` survives reconnects, and requests are dropped while `keyboard_locked`, outside Normal mode, during an armed prefix chord, or while an overlay/modal is open.
 - hc-tui only: a `status_message` token for `[ui.sidebar.agents]` rows shows the agent's reported status message, for example `2 shells still running`, or the task title while Claude Code works. It is placed and styled like `agent` and `terminal_title`, drops out when there is no message, and shows one line of plain text: the first line with a visible character, with escape sequences (7-bit and 8-bit) and control characters removed. Only the first 4 KiB of a message is read.
 - hc-tui only: `[ui] agent_row_status_message = true` adds that token after the app name on the default agent rows. Custom `[ui.sidebar.agents]` rows are not changed and show the message through the token. With `compact_sidebar` it ends the single-line row.
 

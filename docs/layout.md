@@ -26,27 +26,6 @@ and failed lookups that do not confirm absence are kept. A confirmed write is
 retained over older watcher publications and fenced to the core ID.
 Shared focus follows subsequent document publications without echo writes.
 
-## External focus requests (hc-tui only)
-
-External programs can ask `hc-tui` to focus a terminal, space/tab, or sidebar
-agent index by writing a `schema: 1` request to the connected core's
-`hc-tui-focus` document (`doc.set`). `hc-tui` watches `hc-tui-focus` on the
-connected core only (`machine: None`), stays strictly read-only on it, and does
-nothing until a new request `id` is published.
-
-- **Request:** `{"schema": 1, "id": "<unique>", "target": {...}}`; a new `id`
-  is a new request.
-- **Targets:** `{"terminal": "t7"}` (or `"host-a/t7"`, or
-  `{"machine": "host-a", "terminal": "t7"}`), `{"space": "acme-shop", "tab":
-  "tests"}` (`tab` optional, `machine` optional), or 1-based `{"index": 3}` in
-  rendered sidebar agent order. A `machine` at the request's top level is also
-  accepted; the one inside `target` wins.
-- **Viewers:** all connected `hc-tui` viewers on that core follow silently.
-- **Safety & idempotency:** any `hc-tui-focus` document already present on
-  startup is recorded as a baseline without moving focus, `last_applied_id`
-  survives core reconnects, and requests are ignored while `keyboard_locked` is
-  on, outside Normal mode, or while a modal/overlay/popup is open.
-
 Creating a tab or split uses `terminal.run`, with `herdr.space`, `herdr.tab`
 and `herdr.seen=0` labels. Opaque label identities for cwd-only groups are
 agreed by CAS before promotion. Concurrent clients reuse that agreement;
@@ -61,6 +40,36 @@ and the worker reads the terminal and foreign membership again before kill.
 These are separate protocol calls, not an atomic core transaction. Partial
 close or an ambiguous transport failure is reported; mutation requests are
 never automatically replayed on a replacement connection.
+
+## External focus requests (hc-tui only)
+
+External programs can ask `hc-tui` to focus a terminal, space/tab, or sidebar
+agent index by writing a `schema: 1` request to the connected core's
+`hc-tui-focus` document (`doc.set`). `hc-tui` watches `hc-tui-focus` on the
+connected core only (`machine: None`), stays strictly read-only on it, and does
+nothing until a new non-empty `id` is published:
+
+```json
+{
+  "schema": 1,
+  "id": "req-1",
+  "machine": "host-a",
+  "target": { "terminal": "t7" }
+}
+```
+
+- **Targets** (exactly one):
+  - `{"terminal": "t7"}` (or `"host-a/t7"`, or `{"machine": "host-a", "terminal": "t7"}`).
+  - `{"space": "acme-shop", "tab": "tests"}` (`tab` optional, `machine` optional).
+  - 1-based `{"index": 3}` in rendered sidebar agent order.
+  - A `machine` at the request's top level is also accepted for `terminal` or `space`/`tab`; the one inside `target` wins.
+- **Viewers:** all connected `hc-tui` viewers on that core follow silently.
+- **Safety & idempotency:** any `hc-tui-focus` document already present on
+  startup (or after switching to a different core) is recorded as a baseline
+  without moving focus, `last_applied_id` survives core reconnects, and requests
+  arriving while `keyboard_locked` is on, outside Normal mode, during an armed
+  prefix chord, or while a modal/overlay/popup is open are dropped (never
+  deferred).
 
 Current-tab VTs stay attached; 32 off-tab VTs form an LRU. Every geometrically
 visible pane also holds a silent size lease. Hidden zoom panes and off-tab LRU
