@@ -2,12 +2,12 @@ use super::*;
 use hc_proto::watch::{DocKey, Document};
 use serde_json::{Value, json};
 
-fn pending(app: &mut App) {
+pub(super) fn pending(app: &mut App) {
     app.open_attach = Arc::new(|_| Box::pin(std::future::pending()));
     app.pane = pane::Pane::new(app.pane_tx.clone(), app.open_attach.clone());
 }
 
-fn publish_focus_doc_state(
+pub(super) fn publish_focus_doc_state(
     app: &mut App,
     value: Value,
     version: u64,
@@ -31,7 +31,7 @@ fn publish_focus_doc_state(
     app.reconcile_published_view();
 }
 
-fn publish_focus_doc(app: &mut App, value: Value, version: u64) {
+pub(super) fn publish_focus_doc(app: &mut App, value: Value, version: u64) {
     publish_focus_doc_state(app, value, version, true, false, None);
 }
 
@@ -324,4 +324,37 @@ async fn focus_request_supports_remote_terminal_space_tab_and_multi_endpoint_ind
         7,
     );
     assert_eq!(app.focused.as_deref(), Some("host-b/t7"));
+
+    // Remote space and tab by name, with the machine inside `target`.
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-back", "target": {"terminal": "t1"}}),
+        8,
+    );
+    assert_eq!(app.focused.as_deref(), Some("t1"));
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-remote-space-tab",
+               "target": {"machine": "host-b", "space": "sp-b", "tab": "tb-b"}}),
+        9,
+    );
+    assert_eq!(app.focused.as_deref(), Some("host-b/t7"));
+
+    // An index never takes a machine, inside or outside `target`.
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-back-2", "target": {"terminal": "t1"}}),
+        10,
+    );
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-idx-machine", "target": {"machine": "host-b", "index": 2}}),
+        11,
+    );
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-idx-top-machine", "machine": "host-b", "target": {"index": 2}}),
+        12,
+    );
+    assert_eq!(app.focused.as_deref(), Some("t1"));
 }
