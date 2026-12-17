@@ -183,6 +183,10 @@ pub struct Document {
     /// The last fetch's failure, when it had one. `value` stays the
     /// last good read — an error never erases it.
     pub error: Option<String>,
+    /// At least one fetch has succeeded. A key queued for its first fetch
+    /// is published as a null placeholder with this still `false`, which
+    /// is otherwise indistinguishable from a read of a missing document.
+    pub read: bool,
 }
 
 /// Tuning for a [`Watcher`]. [`Default`] follows the core's own 250 ms →

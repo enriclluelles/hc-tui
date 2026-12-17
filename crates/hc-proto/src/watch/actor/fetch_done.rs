@@ -55,6 +55,7 @@ impl Actor {
                 slot.value = doc.value;
                 slot.version = doc.version;
                 slot.error = None;
+                slot.read = true;
                 self.notes.remove("doc.get");
             }
             Err(CallError::Unsupported { reason, .. }) => {

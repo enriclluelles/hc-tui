@@ -73,11 +73,14 @@ impl App {
             machine: None,
             name: FOCUS_DOC_NAME.into(),
         };
+        // The baseline needs a real read: before its first fetch the
+        // watcher publishes a null placeholder, and taking that as the
+        // baseline would replay whatever request the core already holds.
         let Some(stored) = self
             .view
             .documents
             .get(&key)
-            .filter(|d| !d.fetching && d.error.is_none())
+            .filter(|d| d.read && !d.fetching && d.error.is_none())
         else {
             return;
         };

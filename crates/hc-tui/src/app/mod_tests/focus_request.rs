@@ -16,10 +16,37 @@ fn publish_focus_doc(app: &mut App, value: Value, version: u64) {
         Arc::new(Document {
             value,
             version,
+            read: true,
             ..Default::default()
         }),
     );
     app.reconcile_published_view();
+}
+
+#[tokio::test]
+async fn placeholder_before_first_read_does_not_become_the_baseline() {
+    let mut app = app_with_spaces(&[("t1", "acme-shop"), ("t2", "docs")]);
+    pending(&mut app);
+    app.focused = Some("t1".into());
+    app.refresh_projection();
+
+    // The watcher publishes a null, unread placeholder before the first fetch.
+    app.view.documents_mut().insert(
+        DocKey {
+            machine: None,
+            name: FOCUS_DOC_NAME.into(),
+        },
+        Arc::new(Document::default()),
+    );
+    app.reconcile_published_view();
+
+    // The first real read holds a request written before startup: baseline only.
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-old", "target": {"terminal": "t2"}}),
+        4,
+    );
+    assert_eq!(app.focused.as_deref(), Some("t1"));
 }
 
 #[tokio::test]

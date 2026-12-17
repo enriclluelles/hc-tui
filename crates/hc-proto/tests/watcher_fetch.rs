@@ -477,6 +477,10 @@ async fn core_documents_watch_local_core_only() {
     })
     .await;
     assert!(
+        view.documents[&key(None, "hc-tui-focus")].read,
+        "a completed fetch marks the document read"
+    );
+    assert!(
         !view
             .documents
             .contains_key(&key(Some("host-b"), "hc-tui-focus"))
