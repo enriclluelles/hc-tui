@@ -37,6 +37,8 @@ mod file_preview_worker;
 mod float;
 mod float_draw;
 mod float_reconcile;
+mod focus_request;
+pub(crate) use focus_request::FOCUS_DOC_NAME;
 mod global_menu;
 mod help;
 mod host;
@@ -221,6 +223,8 @@ pub struct App {
     size_leases: std::collections::BTreeMap<String, pane::Pane>,
     observer_mru: std::collections::VecDeque<String>,
     layout_seen: Option<(String, u64)>,
+    focus_request_initialized: bool,
+    last_applied_focus_id: Option<String>,
     operations: Option<crate::operations::Store>,
     pending_actions: usize,
     layout_confirmed: Option<(String, Arc<hc_proto::watch::Document>)>,

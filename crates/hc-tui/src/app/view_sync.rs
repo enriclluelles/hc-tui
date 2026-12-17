@@ -131,6 +131,7 @@ impl App {
         self.fence_worktree_core();
         self.tick_worktree_remove(Instant::now());
         self.refresh_projection();
+        self.apply_focus_request();
         // Focusing marks the active tab's panes seen — an idle agent
         // reports `Done` only while its workspace stayed background.
         self.mark_active_seen();

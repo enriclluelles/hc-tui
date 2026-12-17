@@ -154,6 +154,8 @@ impl App {
             size_leases: Default::default(),
             observer_mru: Default::default(),
             layout_seen: None,
+            focus_request_initialized: false,
+            last_applied_focus_id: None,
             operations: None,
             pending_actions: 0,
             layout_confirmed: None,

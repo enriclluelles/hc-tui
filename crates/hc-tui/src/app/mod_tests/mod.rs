@@ -23,6 +23,7 @@ mod float_size_wire;
 mod float_takeover;
 mod floats;
 mod floats_lifecycle;
+mod focus_request;
 mod global_menu;
 mod host_images;
 mod hyperlinks;

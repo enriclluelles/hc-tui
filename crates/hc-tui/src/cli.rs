@@ -244,6 +244,7 @@ pub async fn run(endpoint: &Endpoint, env: &Env) -> Result<Option<PathBuf>, Stri
         }
     };
     let params = WatchParams {
+        core_documents: vec![crate::app::FOCUS_DOC_NAME.into()],
         traversal: Some(crate::project::agent_traversal),
         ..WatchParams::default()
     };
