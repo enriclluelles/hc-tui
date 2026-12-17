@@ -51,7 +51,7 @@ fn parse_focus_request(value: &Value) -> Option<FocusRequest> {
     if req.id.is_empty() {
         return None;
     }
-    // `target.machine` takes precedence over top-level `machine` (matching c028fc2).
+    // `target.machine` takes precedence over the top-level `machine`.
     let machine = non_empty_trimmed(req.target.machine.as_deref())
         .or_else(|| non_empty_trimmed(req.machine.as_deref()))
         .map(str::to_owned);
