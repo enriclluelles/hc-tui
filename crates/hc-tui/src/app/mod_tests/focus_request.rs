@@ -7,7 +7,14 @@ fn pending(app: &mut App) {
     app.pane = pane::Pane::new(app.pane_tx.clone(), app.open_attach.clone());
 }
 
-fn publish_focus_doc(app: &mut App, value: Value, version: u64) {
+fn publish_focus_doc_state(
+    app: &mut App,
+    value: Value,
+    version: u64,
+    read: bool,
+    fetching: bool,
+    error: Option<&str>,
+) {
     app.view.documents_mut().insert(
         DocKey {
             machine: None,
@@ -16,56 +23,40 @@ fn publish_focus_doc(app: &mut App, value: Value, version: u64) {
         Arc::new(Document {
             value,
             version,
-            read: true,
-            ..Default::default()
+            read,
+            fetching,
+            error: error.map(str::to_owned),
         }),
     );
     app.reconcile_published_view();
 }
 
-#[tokio::test]
-async fn placeholder_before_first_read_does_not_become_the_baseline() {
-    let mut app = app_with_spaces(&[("t1", "acme-shop"), ("t2", "docs")]);
-    pending(&mut app);
-    app.focused = Some("t1".into());
-    app.refresh_projection();
-
-    // The watcher publishes a null, unread placeholder before the first fetch.
-    app.view.documents_mut().insert(
-        DocKey {
-            machine: None,
-            name: FOCUS_DOC_NAME.into(),
-        },
-        Arc::new(Document::default()),
-    );
-    app.reconcile_published_view();
-
-    // The first real read holds a request written before startup: baseline only.
-    publish_focus_doc(
-        &mut app,
-        json!({"schema": 1, "id": "req-old", "target": {"terminal": "t2"}}),
-        4,
-    );
-    assert_eq!(app.focused.as_deref(), Some("t1"));
+fn publish_focus_doc(app: &mut App, value: Value, version: u64) {
+    publish_focus_doc_state(app, value, version, true, false, None);
 }
 
 #[tokio::test]
-async fn startup_baseline_is_ignored_and_subsequent_terminal_request_applies_silently() {
+async fn unfetched_placeholder_does_not_bypass_startup_baseline() {
     let mut app = app_with_spaces(&[("t1", "acme-shop"), ("t2", "docs")]);
     pending(&mut app);
     app.focused = Some("t1".into());
     app.refresh_projection();
 
-    // Baseline document already present on startup must be recorded, not applied.
+    // Unfetched placeholder published before doc.get completes must not mark baseline.
+    publish_focus_doc_state(&mut app, Value::Null, 0, false, false, None);
+    assert!(!app.focus_request_initialized);
+    assert_eq!(app.focused.as_deref(), Some("t1"));
+
+    // First real fetched doc is recorded as baseline and NOT applied.
     publish_focus_doc(
         &mut app,
         json!({"schema": 1, "id": "req-0", "target": {"terminal": "t2"}}),
         1,
     );
+    assert!(app.focus_request_initialized);
     assert_eq!(app.focused.as_deref(), Some("t1"));
-    assert!(app.notice.is_none());
 
-    // A new request ID moves focus silently.
+    // Subsequent new ID applies silently.
     publish_focus_doc(
         &mut app,
         json!({"schema": 1, "id": "req-1", "target": {"terminal": "t2"}}),
@@ -73,14 +64,35 @@ async fn startup_baseline_is_ignored_and_subsequent_terminal_request_applies_sil
     );
     assert_eq!(app.focused.as_deref(), Some("t2"));
     assert!(app.notice.is_none());
+}
 
-    // Re-publishing the same ID (e.g. after reconnect) does not replay.
+#[tokio::test]
+async fn core_change_rebaselines_without_applying_stale_request() {
+    let mut app = app_with_spaces(&[("t1", "acme-shop"), ("t2", "docs")]);
+    pending(&mut app);
     app.focused = Some("t1".into());
     app.refresh_projection();
+    publish_focus_doc(&mut app, Value::Null, 1);
+
     publish_focus_doc(
         &mut app,
         json!({"schema": 1, "id": "req-1", "target": {"terminal": "t2"}}),
         2,
+    );
+    assert_eq!(app.focused.as_deref(), Some("t2"));
+
+    // Switch to another core whose document already holds a different ID.
+    app.focused = Some("t1".into());
+    app.refresh_projection();
+    app.view.core = Some(hc_proto::hello::CoreInfo {
+        id: "id-host-b".into(),
+        name: "host-b".into(),
+        hostname: None,
+    });
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-old-on-b", "target": {"terminal": "t2"}}),
+        1,
     );
     assert_eq!(app.focused.as_deref(), Some("t1"));
 }
@@ -129,7 +141,7 @@ async fn focus_request_supports_one_based_index_and_space_tab_names() {
     );
     assert_eq!(app.focused.as_deref(), Some("t1"));
 
-    // Space + tab name (using tab label "docs" or tab's workspace).
+    // Space + tab name.
     let docs_tab = app
         .projection
         .snapshot
@@ -154,7 +166,7 @@ async fn focus_request_supports_one_based_index_and_space_tab_names() {
 }
 
 #[tokio::test]
-async fn focus_request_ignored_when_locked_non_normal_or_modal_open() {
+async fn focus_request_ignored_when_locked_non_normal_prefix_or_modal_open() {
     let mut app = app_with_spaces(&[("t1", "acme-shop"), ("t2", "docs")]);
     pending(&mut app);
     app.focused = Some("t1".into());
@@ -170,7 +182,7 @@ async fn focus_request_ignored_when_locked_non_normal_or_modal_open() {
     assert_eq!(app.focused.as_deref(), Some("t1"));
     app.keyboard_locked = false;
 
-    // Unlocking must not replay the ignored request.
+    // Unlocking must not replay the dropped request.
     publish_focus_doc(
         &mut app,
         json!({"schema": 1, "id": "req-locked", "target": {"terminal": "t2"}}),
@@ -196,30 +208,51 @@ async fn focus_request_ignored_when_locked_non_normal_or_modal_open() {
     assert_eq!(app.focused.as_deref(), Some("t1"));
     app.help = false;
 
-    // Invalid schema / empty id are ignored.
+    // Fetch errors and invalid payloads are ignored.
+    publish_focus_doc_state(
+        &mut app,
+        json!({"schema": 1, "id": "req-err", "target": {"terminal": "t2"}}),
+        5,
+        true,
+        false,
+        Some("timeout"),
+    );
     publish_focus_doc(
         &mut app,
         json!({"schema": 2, "id": "req-bad-schema", "target": {"terminal": "t2"}}),
-        5,
+        6,
     );
     publish_focus_doc(
         &mut app,
         json!({"schema": 1, "id": "  ", "target": {"terminal": "t2"}}),
-        6,
+        7,
+    );
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-tab-only", "target": {"tab": "tab"}}),
+        8,
+    );
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-two-kinds", "target": {"terminal": "t2", "space": "docs"}}),
+        9,
     );
     assert_eq!(app.focused.as_deref(), Some("t1"));
 }
 
 #[tokio::test]
-async fn focus_request_supports_remote_machine_terminal() {
+async fn focus_request_supports_remote_terminal_space_tab_and_multi_endpoint_index() {
     let mut app = app_with_spaces(&[("t1", "acme-shop")]);
     pending(&mut app);
     app.focused = Some("t1".into());
 
     let mut remote_t7 = crate::sidebar::fixture::term("host-b/t7");
-    remote_t7.cwd = "/home/user/acme-shop".into();
+    remote_t7.cwd = "/home/user/remote-repo".into();
+    remote_t7.argv = vec!["claude".into()];
+    remote_t7.status = Some(serde_json::from_value(json!({"state": "idle"})).unwrap());
     remote_t7.labels.insert("herdr.space".into(), "sp-b".into());
     remote_t7.labels.insert("herdr.tab".into(), "tb-b".into());
+
     let mut terms = app
         .view
         .inventory
@@ -227,6 +260,10 @@ async fn focus_request_supports_remote_machine_terminal() {
         .values()
         .cloned()
         .collect::<Vec<_>>();
+    for t in &mut terms {
+        t.argv = vec!["claude".into()];
+        t.status = Some(serde_json::from_value(json!({"state": "idle"})).unwrap());
+    }
     terms.push(remote_t7);
     let machine: hc_proto::machine::MachineView = serde_json::from_value(json!({
         "name": "host-b",
@@ -242,20 +279,49 @@ async fn focus_request_supports_remote_machine_terminal() {
     app.refresh_projection();
     publish_focus_doc(&mut app, Value::Null, 1);
 
+    // Conflicting machine + full address is ignored.
     publish_focus_doc(
         &mut app,
-        json!({"schema": 1, "id": "req-remote", "machine": "host-b", "target": {"terminal": "t7"}}),
+        json!({"schema": 1, "id": "req-mismatch", "machine": "host-a", "target": {"terminal": "host-b/t7"}}),
         2,
+    );
+    assert_eq!(app.focused.as_deref(), Some("t1"));
+
+    // Bare terminal + machine (inside target) focuses remote terminal.
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-remote-bare", "target": {"machine": "host-b", "terminal": "t7"}}),
+        3,
     );
     assert_eq!(app.focused.as_deref(), Some("host-b/t7"));
 
-    // `machine` beside the terminal inside `target` works the same way.
-    app.focused = Some("t1".into());
-    app.refresh_projection();
+    // Full address focuses back to t1 (and full remote address works too).
     publish_focus_doc(
         &mut app,
-        json!({"schema": 1, "id": "req-remote-2", "target": {"machine": "host-b", "terminal": "t7"}}),
-        3,
+        json!({"schema": 1, "id": "req-local", "target": {"terminal": "t1"}}),
+        4,
+    );
+    assert_eq!(app.focused.as_deref(), Some("t1"));
+
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-remote-full", "target": {"terminal": "host-b/t7"}}),
+        5,
+    );
+    assert_eq!(app.focused.as_deref(), Some("host-b/t7"));
+
+    // Local space switches back, then multi-endpoint 1-based index 2 selects host-b/t7.
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-local-space", "target": {"space": "acme-shop"}}),
+        6,
+    );
+    assert_eq!(app.focused.as_deref(), Some("t1"));
+
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-multi-idx", "target": {"index": 2}}),
+        7,
     );
     assert_eq!(app.focused.as_deref(), Some("host-b/t7"));
 }

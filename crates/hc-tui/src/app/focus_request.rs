@@ -1,11 +1,14 @@
 //! External focus requests delivered through the core-only `hc-tui-focus` document.
 
+use std::sync::Arc;
+
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::*;
 use crate::chrome::navigate::WorkspaceNavigationTarget;
 use crate::chrome::snapshot::{ClientEndpointId, ClientEndpointStatus};
+use crate::input::KeybindAction as A;
 
 pub(crate) const FOCUS_DOC_NAME: &str = "hc-tui-focus";
 
@@ -21,11 +24,9 @@ struct FocusRequest {
 #[derive(Debug, Clone, Deserialize)]
 struct FocusTarget {
     #[serde(default)]
-    terminal: Option<String>,
-    /// The machine beside the terminal or space, as the issue writes it;
-    /// it wins over the request-level `machine`.
-    #[serde(default)]
     machine: Option<String>,
+    #[serde(default)]
+    terminal: Option<String>,
     #[serde(default)]
     index: Option<usize>,
     #[serde(default)]
@@ -34,34 +35,46 @@ struct FocusTarget {
     tab: Option<String>,
 }
 
+fn non_empty_trimmed(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|s| !s.is_empty())
+}
+
 fn parse_focus_request(value: &Value) -> Option<FocusRequest> {
     if value.is_null() {
         return None;
     }
-    let req: FocusRequest = serde_json::from_value(value.clone()).ok()?;
-    if req.schema != 1 || req.id.trim().is_empty() {
+    let mut req = FocusRequest::deserialize(value).ok()?;
+    if req.schema != 1 {
         return None;
     }
-    let has_terminal = req
-        .target
-        .terminal
-        .as_deref()
-        .is_some_and(|t| !t.trim().is_empty());
-    let has_index = req.target.index.is_some();
-    let has_space = req
-        .target
-        .space
-        .as_deref()
-        .is_some_and(|s| !s.trim().is_empty());
-    let has_tab = req
-        .target
-        .tab
-        .as_deref()
-        .is_some_and(|t| !t.trim().is_empty());
+    req.id = req.id.trim().to_owned();
+    if req.id.is_empty() {
+        return None;
+    }
+    // `target.machine` takes precedence over top-level `machine` (matching c028fc2).
+    let machine = non_empty_trimmed(req.target.machine.as_deref())
+        .or_else(|| non_empty_trimmed(req.machine.as_deref()))
+        .map(str::to_owned);
+    req.machine = machine;
+    req.target.machine = None;
+    req.target.terminal = non_empty_trimmed(req.target.terminal.as_deref()).map(str::to_owned);
+    req.target.space = non_empty_trimmed(req.target.space.as_deref()).map(str::to_owned);
+    req.target.tab = non_empty_trimmed(req.target.tab.as_deref()).map(str::to_owned);
 
-    // Require exactly one target kind: terminal, index, or space/tab.
-    let kind_count =
-        usize::from(has_terminal) + usize::from(has_index) + usize::from(has_space || has_tab);
+    let has_terminal = req.target.terminal.is_some();
+    let has_index = req.target.index.is_some();
+    let has_space = req.target.space.is_some();
+    let has_tab = req.target.tab.is_some();
+
+    // `tab` requires `space`; `index` does not take `machine`; and exactly one
+    // target kind (`terminal`, `index`, or `space`) must be present.
+    if has_tab && !has_space {
+        return None;
+    }
+    if has_index && req.machine.is_some() {
+        return None;
+    }
+    let kind_count = usize::from(has_terminal) + usize::from(has_index) + usize::from(has_space);
     if kind_count != 1 {
         return None;
     }
@@ -70,16 +83,27 @@ fn parse_focus_request(value: &Value) -> Option<FocusRequest> {
 
 impl App {
     /// Apply an unseen external focus request from the connected core's
-    /// `hc-tui-focus` document, ignoring any baseline document present on startup
-    /// and never interrupting locked keyboards, non-Normal modes, or overlays.
+    /// `hc-tui-focus` document, ignoring any baseline document present on startup,
+    /// fencing state to the core id, and never interrupting locked keyboards,
+    /// non-Normal modes, armed prefix chords, or overlays.
     pub(super) fn apply_focus_request(&mut self) {
+        let core_id = self
+            .view
+            .core
+            .as_ref()
+            .map(|c| c.id.clone())
+            .unwrap_or_default();
+        if self.focus_request_core_id.as_deref() != Some(core_id.as_str()) {
+            self.focus_request_core_id = Some(core_id);
+            self.focus_request_doc = None;
+            self.focus_request_initialized = false;
+            self.last_applied_focus_id = None;
+        }
+
         let key = hc_proto::watch::DocKey {
             machine: None,
             name: FOCUS_DOC_NAME.into(),
         };
-        // The baseline needs a real read: before its first fetch the
-        // watcher publishes a null placeholder, and taking that as the
-        // baseline would replay whatever request the core already holds.
         let Some(stored) = self
             .view
             .documents
@@ -88,6 +112,16 @@ impl App {
         else {
             return;
         };
+
+        if self
+            .focus_request_doc
+            .as_ref()
+            .is_some_and(|prev| Arc::ptr_eq(prev, stored))
+        {
+            return;
+        }
+        let stored = Arc::clone(stored);
+        self.focus_request_doc = Some(Arc::clone(&stored));
 
         let parsed = parse_focus_request(&stored.value);
         if !self.focus_request_initialized {
@@ -110,25 +144,22 @@ impl App {
             return;
         }
 
-        let machine = req.target.machine.as_deref().or(req.machine.as_deref());
         if let Some(terminal) = req.target.terminal.as_deref() {
-            self.apply_focus_terminal(terminal, machine);
+            self.apply_focus_terminal(terminal, req.machine.as_deref());
         } else if let Some(index) = req.target.index {
             self.apply_focus_agent_index(index);
-        } else {
-            self.apply_focus_space_tab(
-                req.target.space.as_deref(),
-                req.target.tab.as_deref(),
-                machine,
-            );
+        } else if let Some(space) = req.target.space.as_deref() {
+            self.apply_focus_space_tab(space, req.target.tab.as_deref(), req.machine.as_deref());
         }
     }
 
     fn can_apply_external_focus(&self) -> bool {
         self.mode == Mode::Normal
             && !self.keyboard_locked
+            && !self.prefix.armed()
             && !self.quitting
             && self.popup.is_none()
+            && self.popup_pending.is_none()
             && self.peek.is_none()
             && self.dialog.is_none()
             && self.worktree.is_none()
@@ -145,8 +176,9 @@ impl App {
     }
 
     fn apply_focus_terminal(&mut self, terminal: &str, machine: Option<&str>) {
-        let addr = match machine {
-            Some(m) if !m.is_empty() && !terminal.contains('/') => format!("{m}/{terminal}"),
+        let addr = match (machine, terminal.split_once('/')) {
+            (Some(m), Some((existing, _))) if existing != m => return,
+            (Some(m), None) => format!("{m}/{terminal}"),
             _ => terminal.to_owned(),
         };
         let in_panes = self
@@ -174,40 +206,14 @@ impl App {
         let Some(index) = index_1_based.checked_sub(1) else {
             return;
         };
-        if self.projection.endpoints.len() > 1 {
-            let agents = crate::chrome::endpoints::online_agent_targets(
-                &self.projection.endpoints,
-                &self.projection.active_endpoint_id,
-                self.shell.agent_panel_sort,
-            );
-            let Some(target) = agents.get(index).cloned() else {
-                return;
-            };
-            self.unfold_agent_space_of(&target.endpoint_id, &target.pane_id);
-            self.activate_agent(&target.pane_id);
-            return;
+        let action = A::FocusAgent(index);
+        if !self.endpoint_navigation(action) {
+            self.layout_action(action);
         }
-
-        let ids = crate::chrome::agents::ordered_agent_pane_ids(
-            &self.projection.snapshot,
-            self.shell.agent_panel_sort,
-        );
-        let Some(id) = ids.get(index).cloned() else {
-            return;
-        };
-        self.unfold_agent_space_of(&ClientEndpointId::Local, &id);
-        self.activate_agent(&id);
     }
 
-    fn apply_focus_space_tab(
-        &mut self,
-        space: Option<&str>,
-        tab: Option<&str>,
-        machine: Option<&str>,
-    ) {
-        let matching_endpoints: Vec<usize> = if let Some(machine) =
-            machine.filter(|m| !m.is_empty())
-        {
+    fn apply_focus_space_tab(&mut self, space: &str, tab: Option<&str>, machine: Option<&str>) {
+        let matching_endpoints: Vec<usize> = if let Some(machine) = machine {
             self.projection
                 .endpoints
                 .iter()
@@ -247,16 +253,11 @@ impl App {
             let Some(snap) = ep.snapshot.as_ref() else {
                 continue;
             };
-            let ws = if let Some(space_name) = space {
-                snap.workspaces
-                    .iter()
-                    .find(|w| w.label == space_name || w.workspace_id == space_name)
-            } else {
-                snap.workspaces
-                    .iter()
-                    .find(|w| Some(&w.workspace_id) == snap.focused_workspace_id.as_ref())
-            };
-            let Some(ws) = ws else {
+            let Some(ws) = snap
+                .workspaces
+                .iter()
+                .find(|w| w.label == space || w.workspace_id == space)
+            else {
                 continue;
             };
             let target_tab_id = if let Some(tab_name) = tab {
@@ -273,23 +274,39 @@ impl App {
             let Some(tab_id) = target_tab_id else {
                 continue;
             };
-            let pane_id = snap
-                .panes
-                .iter()
-                .find(|p| p.tab_id == tab_id && p.focused)
-                .or_else(|| snap.panes.iter().find(|p| p.tab_id == tab_id))
-                .map(|p| p.pane_id.clone());
+            let ep_id = ep.endpoint_id.clone();
+            let ws_id = ws.workspace_id.clone();
+            let nav_target = WorkspaceNavigationTarget {
+                endpoint_id: ep_id.clone(),
+                workspace_id: ws_id,
+                boot_id: String::new(),
+                generation: None,
+            };
+            let pane_id = if tab.is_none() {
+                self.workspace_terminal(&nav_target)
+            } else if ep_id == self.projection.active_endpoint_id {
+                self.projection
+                    .layouts
+                    .get(&tab_id)
+                    .and_then(|layout| layout.focused.clone())
+                    .or_else(|| {
+                        snap.panes
+                            .iter()
+                            .find(|p| p.tab_id == tab_id && p.focused)
+                            .or_else(|| snap.panes.iter().find(|p| p.tab_id == tab_id))
+                            .map(|p| p.pane_id.clone())
+                    })
+            } else {
+                snap.panes
+                    .iter()
+                    .find(|p| p.tab_id == tab_id && p.focused)
+                    .or_else(|| snap.panes.iter().find(|p| p.tab_id == tab_id))
+                    .map(|p| p.pane_id.clone())
+            };
             if let Some(pane_id) = pane_id {
-                let ep_id = ep.endpoint_id.clone();
-                let ws_id = ws.workspace_id.clone();
-                self.close_worker_popup();
                 self.focus_pane(pane_id);
-                self.reveal_workspace(&WorkspaceNavigationTarget {
-                    endpoint_id: ep_id,
-                    workspace_id: ws_id,
-                    boot_id: String::new(),
-                    generation: None,
-                });
+                self.reveal_workspace(&nav_target);
+                self.shell_state.reveal_focused_workspace = true;
                 return;
             }
         }

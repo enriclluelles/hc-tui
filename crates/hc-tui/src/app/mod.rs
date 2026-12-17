@@ -223,6 +223,8 @@ pub struct App {
     size_leases: std::collections::BTreeMap<String, pane::Pane>,
     observer_mru: std::collections::VecDeque<String>,
     layout_seen: Option<(String, u64)>,
+    focus_request_core_id: Option<String>,
+    focus_request_doc: Option<Arc<hc_proto::watch::Document>>,
     focus_request_initialized: bool,
     last_applied_focus_id: Option<String>,
     operations: Option<crate::operations::Store>,
